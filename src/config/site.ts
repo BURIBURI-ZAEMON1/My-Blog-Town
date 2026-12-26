@@ -22,6 +22,7 @@ interface SiteConfig {
   logo: string;
   language: string;
   townSeed: string;
+  autoChatterEnabled: boolean;
   /** Optional actual launch date (YYYY-MM-DD); otherwise days are measured from the first post. */
   launchDate?: string;
   profile: {
@@ -42,6 +43,7 @@ export const siteConfig: SiteConfig = {
   siteUrl: 'https://www.heavensdoor1.top/',
   logo: '/assets/profile/logo.webp',
   language: 'zh-CN',
+  autoChatterEnabled: true, // 居民自动闲聊和文章推荐，关闭后仍可点击居民对话。
   townSeed: 'heavens-door-town-v1',
   profile: {
     name: '黑蚊子多',
