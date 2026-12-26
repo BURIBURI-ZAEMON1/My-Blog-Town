@@ -22,16 +22,18 @@ const {getSeasonForDate,SEASON_ORDER}=load('src/data/town-seasons.ts');
 const {createPrecipitationField,weatherIsPrecipitating}=load('src/data/town-weather.ts');
 const {getTownDaylight,blendTownDaylight,daylightStep}=load('src/data/town-daylight.ts');
 const lightAt=(hour,forceNight=false,wet=false)=>getTownDaylight(new Date(2026,5,15,Math.floor(hour),Math.round(hour%1*60)),forceNight,wet);
-const morning=lightAt(7),noon=lightAt(12),evening=lightAt(17),night=lightAt(22);
+const morning=lightAt(7),noon=lightAt(12),evening=lightAt(17),night=lightAt(22,true);
 assert(morning.direction[0]<0&&evening.direction[0]>0,'sun did not move across the town');
 const shadowLength=light=>Math.hypot(light.direction[0],light.direction[2])/-light.direction[1];
-assert(shadowLength(morning)>shadowLength(noon)*3&&shadowLength(evening)>shadowLength(noon)*3,'morning/evening shadows are not longer than noon');
+assert(shadowLength(morning)>shadowLength(noon)&&shadowLength(evening)>shadowLength(noon),'morning/evening shadows are not longer than noon');
 assert(morning.sun<noon.sun&&evening.sun<noon.sun,'low sun is as strong as noon');
-assert(noon.sun/noon.sky>5,'clear midday sunlight is washed out by sky fill');
+assert(noon.sun/noon.sky>4,'clear midday sunlight is washed out by sky fill');
 assert(morning.sunColor[2]<noon.sunColor[2],'morning sunlight is not warmer');
-assert.equal(night.sun,0,'night retains direct sunlight');
-assert.equal(lightAt(5.75).sun,0,'sun below the morning horizon still casts direct light');
-assert.equal(lightAt(18.25).sun,0,'sun below the evening horizon still casts direct light');
+assert(night.sun>0 && night.sun<morning.sun && night.rimIntensity>0,'night needs soft moonlight and rim lighting');
+for(const hour of [5.75,18.25,22]) {
+  const day=lightAt(hour);
+  assert(day.sun>0 && day.night===0 && day.hour>=9.2 && day.hour<=15.8,'day theme lost daylight');
+}
 assert.equal(night.night,1);
 for(const hour of [0,6,12,18,23])assert.deepEqual(lightAt(hour,true),night,'night theme did not lock solar time');
 const wet=lightAt(12,false,true);

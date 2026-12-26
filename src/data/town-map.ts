@@ -1,4 +1,4 @@
-import { riverCenterline, roadCenterlines, roadWidths, riverWidth, townBoard, townCenterRing, townCenterRingConnectors, townCenterRingWidth, type Point, type TownLayout } from './town-layout';
+import { TOWN_CAMERA_ALPHA, riverCenterline, roadCenterlines, roadWidths, riverWidth, townBoard, townCenterRing, townCenterRingConnectors, townCenterRingWidth, type Point, type TownLayout } from './town-layout';
 import { samplePath } from './town-spatial';
 
 /** One LEGO stud becomes one pixel cell in the article map. */
@@ -6,7 +6,7 @@ export const TOWN_MAP_PIXEL = 0.36;
 // Match the fixed Babylon camera composition used by the diorama. The mini-map
 // is therefore a true top-down projection of what the user sees, not an
 // unrelated north-up sketch.
-export const TOWN_CAMERA_ALPHA = Math.PI * 0.68;
+export { TOWN_CAMERA_ALPHA };
 // The Babylon camera's screen-right axis is mirrored relative to the article
 // panel's SVG reading direction. Apply one global X reflection so roads, river,
 // buildings and the selected marker all flip together around the map center.

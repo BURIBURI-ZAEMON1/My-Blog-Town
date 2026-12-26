@@ -10,7 +10,7 @@ function readStoredIds(): Set<string> {
 }
 
 /** Only an actual article view marks a post read; hover and touch previews never do. */
-export function useNewPostIds(posts: readonly PostDate[], openedPostId?: string): readonly string[] {
+export function useNewPostIds(posts: readonly PostDate[], openedPostId?: string) {
   const memory = useRef(new Set<string>());
   const [activity, setActivity] = useState<{ now: number; readIds: ReadonlySet<string> }>();
 
@@ -45,5 +45,8 @@ export function useNewPostIds(posts: readonly PostDate[], openedPostId?: string)
     catch { /* Keep the in-memory record when browser storage is unavailable. */ }
   }, [openedPostId]);
 
-  return useMemo(() => activity ? getNewPostIds(posts, activity.readIds, activity.now) : NO_POST_IDS, [activity, posts]);
+  return useMemo(() => ({
+    newPostIds: activity ? getNewPostIds(posts, activity.readIds, activity.now) : NO_POST_IDS,
+    readPostIds: activity ? [...activity.readIds] : NO_POST_IDS,
+  }), [activity, posts]);
 }

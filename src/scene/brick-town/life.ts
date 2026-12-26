@@ -2,9 +2,10 @@ import {
   canSeePoint, makeBuildingVisitRoute, makeTownPatrolRoute, makeThiefArrivalRoute,
   planTownPopulation, routeMetrics, routeIntersectsPlots, type TownPersonRole, type TownPersonBehavior,
 } from '../../data/town-life';
-import { townTravelRoutes, type TownLayout, type Point } from '../../data/town-layout';
+import { roadCenterlines, townCenterRing, townTravelRoutes, type TownLayout, type Point } from '../../data/town-layout';
 import { samplePath, pointInPolygon } from '../../data/town-spatial';
 
+const PLOT_CLEARANCE = 0.18;
 export const CITIZEN_CLEARANCE = 0.64;
 const DOOR_TIME = 1.05;
 const CHAT_TIME = 4.4;
@@ -21,6 +22,7 @@ export type Citizen = {
   gesture?: 'map' | 'scan' | 'wave'; pause?: number; nextPause?: number;
   chattingSecond?: boolean; yielding?: boolean; stride?: number; pursuit?: number; passing?: Citizen; blockedFor?: number;
   chasing: boolean; moving: boolean; returning: boolean; returnPoints?: Point[];
+  isPostman?: boolean; pokeCount?: number; lastPokeAt?: number; hopTimer?: number;
 };
 type Conditions = { night: boolean; rainy: boolean };
 
@@ -44,6 +46,22 @@ function occupant(role: TownPersonRole, behavior: TownPersonBehavior, route: Poi
   };
 }
 
+function makePostmanRoute(layout: TownLayout): Point[] | undefined {
+  if (!layout.hamlet || layout.hamlet.path.length < 3) return undefined;
+  const plazaToEast: Point[] = [
+    townCenterRing[0],
+    townCenterRing[1],
+    townCenterRing[2],
+    townCenterRing[3],
+    roadCenterlines.east[1],
+    roadCenterlines.east[2],
+  ];
+  const hamletInbound = [...layout.hamlet.path].reverse();
+  const combined = [...samplePath(plazaToEast, 6), ...samplePath(hamletInbound, 3)];
+  if (!routeIntersectsPlots(combined, layout.plots, PLOT_CLEARANCE)) return combined;
+  return samplePath(townTravelRoutes.east, 8);
+}
+
 export function createLife(layout: TownLayout, random: () => number): Citizen[] {
   const plans = planTownPopulation({ plotCount: layout.plots.length, random });
   const patrol = makeTownPatrolRoute(townTravelRoutes, samplePath);
@@ -51,28 +69,41 @@ export function createLife(layout: TownLayout, random: () => number): Citizen[] 
   const main = roads[0];
   const center = main.reduce((best, point, index) => separation(point, layout.center) < separation(main[best], layout.center) ? index : best, 0);
   const meeting = routeMetrics(main).distances[center];
+  const postmanRoute = makePostmanRoute(layout);
+  let postmanIndex = -1;
+  if (postmanRoute) {
+    postmanIndex = plans.findIndex(plan => plan.role === 'townsperson' && plan.behavior === 'commute' && plan.interactionGroup === undefined);
+    if (postmanIndex < 0) postmanIndex = plans.findIndex(plan => plan.role === 'townsperson' && plan.interactionGroup === undefined);
+    if (postmanIndex < 0) postmanIndex = plans.findIndex(plan => plan.role === 'traveler' && plan.interactionGroup === undefined);
+  }
   const people: Citizen[] = [];
   for (const [index, plan] of plans.entries()) {
+    const isPostman = index === postmanIndex && !!postmanRoute;
     const target = layout.plots[index % layout.plots.length];
     const road = roads[index % roads.length];
-    let route = plan.role === 'guard' ? patrol : road;
-    let behavior = plan.behavior;
-    if (plan.interactionGroup !== undefined) {
+    let route = isPostman ? postmanRoute! : plan.role === 'guard' ? patrol : road;
+    let behavior = isPostman ? 'commute' as const : plan.behavior;
+    if (!isPostman && plan.interactionGroup !== undefined) {
       route = main;
       behavior = 'commute';
-    } else if (behavior === 'visit') {
+    } else if (!isPostman && behavior === 'visit') {
       const visit = makeBuildingVisitRoute(target, layout.plots[(index + 1) % layout.plots.length], townTravelRoutes, samplePath, layout.plots);
-      if (routeIntersectsPlots(visit, layout.plots)) behavior = 'commute';
+      if (routeIntersectsPlots(visit, layout.plots, PLOT_CLEARANCE)) behavior = 'commute';
       else route = visit;
     }
     const total = routeMetrics(route).totalDistance;
     const friend = people.find(person => person.pair !== undefined && person.pair === plan.interactionGroup);
-    const start = plan.interactionGroup !== undefined ? meeting + (friend ? .92 : 0)
-      : behavior === 'visit' ? Math.min(total * .4, .75 + random()) : total * (plan.role === 'guard' ? .38 : .34 + random() * .19);
+    const start = isPostman ? Math.min(total * 0.22, 4.2 + random() * 2.5)
+      : plan.interactionGroup !== undefined ? meeting + (friend ? .92 : 0)
+        : behavior === 'visit' ? Math.min(total * .4, .75 + random()) : total * (plan.role === 'guard' ? .38 : .34 + random() * .19);
     const person = occupant(plan.role, behavior, route, start, random);
+    if (isPostman) {
+      person.isPostman = true;
+      person.speed = 0.48;
+    }
     person.pair = plan.interactionGroup;
     if (person.pair !== undefined) person.cooldown = .65;
-    if (friend || (person.pair === undefined && index % 3 === 1 && behavior === 'commute')) {
+    if (!isPostman && (friend || (person.pair === undefined && index % 3 === 1 && behavior === 'commute'))) {
       person.direction = -1;
       person.facing = { x: -person.facing.x, z: -person.facing.z };
     }
@@ -94,7 +125,7 @@ export function addNightVisitor(people: Citizen[], layout: TownLayout, rainy: bo
   if (layout.plots.length < 3 || (old >= 0 && people[old].state !== 'gone') || random() >= (rainy ? .18 : .36)) return;
   const target = layout.plots[Math.floor(random() * layout.plots.length)];
   const route = makeThiefArrivalRoute(target, townTravelRoutes, samplePath, layout.plots);
-  if (routeIntersectsPlots(route, layout.plots) || !roomAt(route[0], people)) return;
+  if (routeIntersectsPlots(route, layout.plots, PLOT_CLEARANCE) || !roomAt(route[0], people)) return;
   const person = occupant('thief', 'sneak', route, 0, random);
   person.opacity = 0;
   const index = old < 0 ? people.length : old;
@@ -118,7 +149,7 @@ function walk(person: Citizen, target: Point, budget: number, people: Citizen[],
       const along = clamp((other.position.x - origin.x) * dx + (other.position.z - origin.z) * dz, travel);
       return Math.hypot(other.position.x - origin.x - along * dx, other.position.z - origin.z - along * dz) >= CITIZEN_CLEARANCE - 1e-8;
     });
-    if (!clearance || routeIntersectsPlots([origin, next], layout.plots, .18)
+    if (!clearance || routeIntersectsPlots([origin, next], layout.plots, PLOT_CLEARANCE)
       || (layout.features ?? []).some(feature => Math.abs(next.x - feature.x) < feature.width / 2 + .16 && Math.abs(next.z - feature.z) < feature.depth / 2 + .16)
       || (layout.regions.some(region => region.kind === 'river' && pointInPolygon(next, region.polygon))
         && !layout.regions.some(region => region.kind === 'road' && pointInPolygon(next, region.polygon)))) continue;
@@ -143,6 +174,24 @@ export function greetCitizen(person: Citizen, camera: Point) {
   person.gesture = person.role === 'thief' ? 'scan' : 'wave';
   person.pause = 1.55;
   face(person, camera);
+}
+
+export function pokeCitizen(person: Citizen, camera: Point, nowSec: number): { count: number; hopped: boolean } {
+  const prevAt = person.lastPokeAt ?? -999;
+  const nextCount = nowSec - prevAt > 6.5 ? 1 : (person.pokeCount ?? 0) + 1;
+  person.lastPokeAt = nowSec;
+  if (person.state === 'walking' && !person.chasing && !person.returning) {
+    person.gesture = person.role === 'thief' ? 'scan' : 'wave';
+    person.pause = Math.max(person.pause ?? 0, 1.8);
+    face(person, camera);
+  }
+  if (nextCount >= 3) {
+    person.hopTimer = 1.0;
+    person.pokeCount = 0;
+    return { count: 3, hopped: true };
+  }
+  person.pokeCount = nextCount;
+  return { count: nextCount, hopped: false };
 }
 
 export function tickLife(people: Citizen[], dt: number, layout: TownLayout, conditions: Conditions = { night: true, rainy: false }) {
@@ -173,6 +222,7 @@ export function tickLife(people: Citizen[], dt: number, layout: TownLayout, cond
 
   for (const person of people) {
     const p = person;
+    p.hopTimer = Math.max(0, (p.hopTimer ?? 0) - dt);
     p.cooldown -= dt; p.moving = false; p.yielding = false;
     p.conversationLeft = Math.max(0, p.conversationLeft - dt);
     p.conversation += (Number(p.conversationLeft > 0) - p.conversation) * Math.min(1, dt * 6);

@@ -43,14 +43,33 @@ export type SceneAnchor = { x: number; y: number };
 export type TownCameraPose = { x: number; y: number; z: number; zoom: number };
 export type TownTarget = { kind: 'post' | 'place'; id: string };
 
+export type ChatterBubbleKind = 'ambient' | 'poke' | 'hop' | 'duet' | 'postman' | 'alert';
+
+export type ChatterBubbleItem = {
+  id: string;
+  citizenIndex: number;
+  text: string;
+  kind: ChatterBubbleKind;
+  x: number;
+  y: number;
+  postId?: string;
+  postTitle?: string;
+};
+
 export type TownSceneProps = {
   posts: TownPostSummary[];
   layout?: TownLayout;
+  active?: boolean;
   initialCamera?: TownCameraPose;
   target?: TownTarget;
   matchingPostIds?: readonly string[];
   newPostIds?: readonly string[];
   guidePostId?: string;
+  arcSource?: TownTarget;
+  relatedPostIds?: readonly string[];
+  tourPostIds?: readonly string[];
+  readPostIds?: readonly string[];
+  autoChatterEnabled?: boolean;
   colorMode: 'day' | 'night';
   season: Season;
   reducedMotion: boolean;

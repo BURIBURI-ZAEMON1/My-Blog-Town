@@ -37,7 +37,7 @@ function scatter(context: OverlayContext, count: number, clustered: boolean) {
       if (!tile) break;
       x = tile.x + (random() - 0.5) * 0.3; z = tile.z + (random() - 0.5) * 0.3;
     }
-    if(!inTownOutline({ x,z },.4))continue;
+    if(!inTownOutline({ x,z },1.2))continue;
     const p = { x,z }, radius = clustered ? 0.15 : 0.26;
     if (world.isRoad(p,radius+0.12) || world.isWater(p,radius+0.18) || world.inHouse(p,radius+0.1) || world.inEntity(p,radius+0.1)) continue;
     if (world.decor.some(item=>Math.hypot(item.x-x,item.z-z)<item.radius+radius*0.6)) continue;

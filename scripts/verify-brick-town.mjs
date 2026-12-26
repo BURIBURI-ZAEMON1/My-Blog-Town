@@ -207,7 +207,7 @@ for(let i=0;i<geometry.positions.length;i+=3){assert(Math.abs(geometry.positions
 const posts=[{id:'single'},{id:'series-2',series:'notes',seriesIndex:2},{id:'series-1',series:'notes',seriesIndex:1}];
 const layout=createTownLayout('brick-verification',posts);
 assert.equal(layout.plots.length,2);
-assert(layout.reservedPlots.length >= 96,'expanded town should expose a stable pool of empty article lots');
+assert(layout.reservedPlots.length === 34,'expanded town should expose a stable pool of empty article lots');
 assert.deepEqual(layout.plots.find(p=>p.seriesPostIds).seriesPostIds,['series-1','series-2']);
 for (const lot of layout.reservedPlots) {
   assert(isBuildablePlot(lot, layout.reservedPlots.filter(candidate => candidate !== lot)), `reserved lot ${lot.id} overlaps another reserved lot`);
@@ -219,7 +219,7 @@ for(const house of houses){
     m.computeWorldMatrix(true);const box=m.getBoundingInfo().boundingBox;
     assert(Math.abs(box.minimumWorld.x-house.plot.x)<=house.plot.width/2+0.15,'visual house exceeds reserved X footprint');
     assert(Math.abs(box.maximumWorld.z-house.plot.z)<=house.plot.depth/2+0.15,'visual house exceeds reserved Z footprint');
-    assert(box.maximumWorld.y<0.2+house.ids.length*FLOOR_HEIGHT+1.1,'roof contains duplicated world Y / floating geometry');
+    assert(box.maximumWorld.y<house.root.position.y+house.roofY+0.1,'roof contains duplicated world Y / floating geometry');
     assert(m.isPickable&&m.metadata.postId,'article mesh is not pickable with its own floor ID');
   }
   const all=house.meshes.reduce((sum,m)=>sum+m.getTotalVertices(),0);assert(all>10000,'building reverted to a few primitive walls');

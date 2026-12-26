@@ -23,7 +23,9 @@ const description = selectedPost?.description ?? siteConfig.description;
 const canonical = selectedPost
   ? new URL(`/posts/${encodeURIComponent(selectedPost.id)}/`, siteConfig.siteUrl)
   : new URL(initialSurface === 'archive' ? '/posts/' : initialSurface === 'about' ? '/about/' : '/', siteConfig.siteUrl);
-const cover = selectedPost?.cover ? new URL(selectedPost.cover, siteConfig.siteUrl) : new URL(siteConfig.logo, siteConfig.siteUrl);
+const cover = selectedPost
+  ? new URL(`/og/posts/${encodeURIComponent(selectedPost.id)}.png`, siteConfig.siteUrl)
+  : new URL('/og/site.png', siteConfig.siteUrl);
 const jsonLdText = JSON.stringify(buildPageJsonLd(selectedPost)).replace(/</g, '\\u003c');
 ---
 <html lang={siteConfig.language} data-initial-surface={initialSurface}>
@@ -57,7 +59,12 @@ const jsonLdText = JSON.stringify(buildPageJsonLd(selectedPost)).replace(/</g, '
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={cover} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content={selectedPost?.coverAlt ?? siteConfig.title} />
+    <meta itemprop="name" content={pageTitle} />
+    <meta itemprop="description" content={description} />
+    <meta itemprop="image" content={cover} />
     {selectedPost && <meta property="article:published_time" content={selectedPost.date} />}
     {selectedPost && <meta property="article:modified_time" content={selectedPost.updatedAt ?? selectedPost.date} />}
     {selectedPost && <meta property="article:section" content={selectedPost.category} />}

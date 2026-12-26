@@ -15,6 +15,15 @@ function load(path) {
   return module.exports;
 }
 const { createTownLayout } = load('src/data/town-layout.ts');
+const { pokeCitizen } = load('src/scene/brick-town/life.ts');
+const { POKE_LINES, HOP_LINES } = load('src/data/town-chatter.ts');
+const citizen = { state: 'idle' };
+assert.deepEqual([1, 2, 3, 12].map(t => pokeCitizen(citizen, { x: 0, z: 0 }, t).hopped), [false, false, true, false]);
+for (const line of [...POKE_LINES, ...HOP_LINES]) assert.doesNotMatch(line, /文章|笔记|阅读/);
+const { buildAutoTourRoutes, getRelatedPostIds } = load('src/data/town-relations.ts');
+const related = ['site', 'other'].map(id => ({ id, title: id, date: '2025-01-01', tags: ['town'], category: '小镇' }));
+assert.deepEqual(getRelatedPostIds('site', related), ['other']);
+assert.deepEqual(buildAutoTourRoutes(related)[0].postIds, ['site', 'other']);
 const { inTownOutline } = load('src/data/town-outline.ts');
 const { samplePath } = load('src/data/town-spatial.ts');
 const rectDistance = (rect, point) => Math.hypot(Math.max(0, Math.abs(rect.x-point.x)-rect.width/2), Math.max(0, Math.abs(rect.z-point.z)-rect.depth/2));

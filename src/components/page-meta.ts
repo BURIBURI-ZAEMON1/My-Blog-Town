@@ -3,10 +3,10 @@ import { buildPageJsonLd } from '../lib/page-jsonld';
 import type { TownPostSummary } from '../scene/brick-town/types';
 import type { MainSurface } from './useTownNavigation';
 
-const findMeta = (attribute: 'name' | 'property', key: string) =>
+const findMeta = (attribute: 'name' | 'property' | 'itemprop', key: string) =>
   document.head.querySelector<HTMLMetaElement>(`meta[${attribute}="${key}"]`);
 
-const setMeta = (attribute: 'name' | 'property', key: string, content?: string) => {
+const setMeta = (attribute: 'name' | 'property' | 'itemprop', key: string, content?: string) => {
   const existing = findMeta(attribute, key);
   if (!content) {
     existing?.remove();
@@ -53,7 +53,10 @@ export function updatePageMeta(surface: MainSurface, selectedPost?: TownPostSumm
     selectedPost ? `/posts/${encodeURIComponent(selectedPost.id)}/` : surface === 'archive' ? '/posts/' : surface === 'about' ? '/about/' : '/',
     siteConfig.siteUrl,
   ).href;
-  const cover = new URL(selectedPost?.cover ?? siteConfig.logo, siteConfig.siteUrl).href;
+  const cover = new URL(
+    selectedPost ? `/og/posts/${encodeURIComponent(selectedPost.id)}.png` : '/og/site.png',
+    siteConfig.siteUrl,
+  ).href;
 
   document.title = pageTitle;
   setMeta('name', 'description', description);
@@ -63,6 +66,9 @@ export function updatePageMeta(surface: MainSurface, selectedPost?: TownPostSumm
   setMeta('property', 'og:url', canonical);
   setMeta('property', 'og:image', cover);
   setMeta('property', 'og:image:alt', selectedPost?.coverAlt ?? siteConfig.title);
+  setMeta('itemprop', 'name', pageTitle);
+  setMeta('itemprop', 'description', description);
+  setMeta('itemprop', 'image', cover);
   setMeta('name', 'twitter:title', pageTitle);
   setMeta('name', 'twitter:description', description);
   setMeta('name', 'twitter:image', cover);

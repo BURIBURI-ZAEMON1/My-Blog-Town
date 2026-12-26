@@ -16,7 +16,7 @@ export type TownBuildingStyle =
 export type TownSpecialStyle = Extract<TownBuildingStyle, 'shop' | 'forge' | 'inn' | 'watchtower' | 'chapel' | 'windmill' | 'clocktower'>;
 
 /** Extra empty ground kept around each building for a readable town scale. */
-export const BUILDING_GAP = 0.9;
+export const BUILDING_GAP = 1.30;
 
 /** Shared world coordinate frame used by Babylon and the article mini-map. */
 export const townBoard = { minX: -34.56, maxX: 34.56, minZ: -28.80, maxZ: 28.80 } as const;
@@ -36,6 +36,9 @@ export interface TownPlot {
   special?: TownSpecialStyle;
   seedIndex: number;
   seriesPostIds?: string[];
+  category?: string;
+  wordCount?: number;
+  landmarkTier?: 'standard' | 'grand';
 }
 
 export interface LayoutPost {
@@ -43,6 +46,8 @@ export interface LayoutPost {
   series?: string;
   seriesIndex?: number;
   date?: string;
+  category?: string;
+  wordCount?: number;
 }
 
 export type TownEntityKind = 'farm' | 'fence' | 'shrub';
@@ -59,7 +64,7 @@ export interface TownEntity {
 
 export interface TownFeature extends Point {
   id: string;
-  kind: 'about';
+  kind: 'about' | 'chronicle';
   width: number;
   depth: number;
   title: string;
@@ -72,6 +77,7 @@ export interface TownFriendHut extends Point {
   depth: number;
   rotation: number;
   accent: number;
+  variant?: 'cottage' | 'cafe' | 'atelier' | 'courtyard';
 }
 export interface TownHamlet {
   center: Point;
@@ -79,6 +85,7 @@ export interface TownHamlet {
   huts: TownFriendHut[];
   path: Point[];
 }
+const FRIEND_HUT_VARIANTS: Array<NonNullable<TownFriendHut['variant']>> = ['cottage', 'cafe', 'atelier', 'courtyard'];
 const createTownHamlet = (friends: { id: string }[]): TownHamlet | undefined => {
   if (!friends.length) return;
   const center = { x: 22, z: -13 };
@@ -100,8 +107,18 @@ const createTownHamlet = (friends: { id: string }[]): TownHamlet | undefined => 
     }
   }
   if (friends.length > slots.length) throw new Error(`The friend hamlet's ${slots.length} terrain-safe lots are full; extend its reserved area before adding more friends.`);
-  const huts = friends.map((friend, index) => ({ ...slots[index], id: friend.id, width: 1.44, depth: 1.08, accent: index % 5 }));
-  const radius = Math.max(9.6, ...huts.map(hut => hut.radius));
+  const usedSlots = slots.slice(0, friends.length);
+  const huts: TownFriendHut[] = friends.map((friend, index) => ({
+    x: usedSlots[index].x,
+    z: usedSlots[index].z,
+    rotation: usedSlots[index].rotation,
+    id: friend.id,
+    width: 1.44,
+    depth: 1.08,
+    accent: index % 5,
+    variant: FRIEND_HUT_VARIANTS[index % FRIEND_HUT_VARIANTS.length],
+  }));
+  const radius = Math.max(9.6, ...usedSlots.map(slot => slot.radius));
   const ring = Array.from({ length: 49 }, (_, index) => {
     const angle = entrance + index * Math.PI / 24;
     return { x: center.x + Math.cos(angle) * 8.3, z: center.z + Math.sin(angle) * 8.3 };
@@ -109,10 +126,16 @@ const createTownHamlet = (friends: { id: string }[]): TownHamlet | undefined => 
   return { center, radius, huts, path: [...ring, { x: 11.5, z: -6.8 }, { x: 9.2, z: 1.6 }] };
 };
 
-export const townFeatures: TownFeature[] = [{
-  id: 'about', kind: 'about', x: 0, z: 0, width: 2.24, depth: 2,
-  title: '关于', summary: '关于作者，以及这座积木小镇。', href: '/about/',
-}];
+export const townFeatures: TownFeature[] = [
+  {
+    id: 'about', kind: 'about', x: 0, z: 0, width: 2.24, depth: 2,
+    title: '关于', summary: '关于作者，以及这座积木小镇。', href: '/about/',
+  },
+  {
+    id: 'chronicle', kind: 'chronicle', x: -2.30, z: 2.15, width: 0.96, depth: 0.96,
+    title: '镇志迎客碑', summary: '小镇建镇记录、馆藏字数与探索足迹。', href: '/about/',
+  },
+];
 
 export interface TownLayout {
   seed: string;
@@ -455,6 +478,16 @@ const visibleSlots: Point[] = [
   { x: 3.8, z: 5.0 }, { x: 5.4, z: 5.0 }, { x: 7.0, z: 5.0 },
 ];
 
+export const TOWN_CAMERA_ALPHA = Math.PI * 0.68;
+const DIORAMA_CAM_COS_A = Math.cos(TOWN_CAMERA_ALPHA);
+const DIORAMA_CAM_SIN_A = Math.sin(TOWN_CAMERA_ALPHA);
+/**
+ * With ArcRotateCamera(alpha = 0.68*PI, beta = 0.96), the camera sits in the
+ * (-X, +Z) quadrant looking toward (0, 0, 0). Higher values are closer to the
+ * camera (foreground); lower values are farther back (background).
+ */
+const dioramaCameraCloseness = (x: number, z: number) => x * DIORAMA_CAM_COS_A + z * DIORAMA_CAM_SIN_A;
+
 // Candidate geometry and per-ring capacity depend only on the town seed, not
 // article content. Keep one prepared seed (bounded cache); never cache returned
 // layouts, so content edits still rebuild article groups and reservations.
@@ -475,9 +508,18 @@ function prepareLots(seed: string) {
   const uniqueSlots = new Map<string, Point>();
   [...visibleSlots, ...expandedSlots].forEach((slot) => uniqueSlots.set(`${slot.x.toFixed(4)}:${slot.z.toFixed(4)}`, slot));
   const slotRandom = rngFor(`${seed}:plot-order`);
-  const ringWidth = 7.5;
+  const ringWidth = 8.2;
   const candidates = [...uniqueSlots.values()]
-    .map((slot, slotIndex) => ({ slot, slotIndex, distance: Math.hypot(slot.x, slot.z), ring: Math.floor(Math.hypot(slot.x, slot.z) / ringWidth), jitter: slotRandom(), buildable: isBuildablePlot({ x: slot.x, z: slot.z, width: plotWidth, depth: plotDepth }, []) }))
+    .map((slot, slotIndex) => ({
+      slot,
+      slotIndex,
+      distance: Math.hypot(slot.x, slot.z),
+      ring: Math.floor(Math.hypot(slot.x, slot.z) / ringWidth),
+      angle: Math.atan2(slot.z, slot.x),
+      camCloseness: dioramaCameraCloseness(slot.x, slot.z),
+      jitter: slotRandom(),
+      buildable: isBuildablePlot({ x: slot.x, z: slot.z, width: plotWidth, depth: plotDepth }, []),
+    }))
     .sort((a, b) => a.ring - b.ring || a.distance + a.jitter * 1.8 - (b.distance + b.jitter * 1.8) || a.slotIndex - b.slotIndex);
 
   // Estimate how many safely spaced plots each ring can hold. This is only a
@@ -519,6 +561,15 @@ export const createTownLayout = (seed = 'river-bend-demo-v2', posts: LayoutPost[
     if (bPreset) return 1;
     return stableGroupOrder(a) - stableGroupOrder(b) || hashSeed(`${seed}:article-group:${groupKey(a)}`) - hashSeed(`${seed}:article-group:${groupKey(b)}`);
   });
+  const distinctCategories = Array.from(new Set(
+    orderedGroups.map(group => group[0].category?.trim()).filter((value): value is string => Boolean(value)),
+  )).sort();
+  const categorySector = new Map<string, number>();
+  distinctCategories.forEach((cat, idx) => {
+    const sectorAngle = -Math.PI * 0.72 + (idx / Math.max(1, distinctCategories.length)) * Math.PI * 2;
+    categorySector.set(cat, sectorAngle);
+  });
+
   const occupied: TownPlot[] = [];
   const plots: TownPlot[] = [];
   const roofs: TownPlot['roof'][] = ['gable', 'hip', 'flat'];
@@ -529,20 +580,64 @@ export const createTownLayout = (seed = 'river-bend-demo-v2', posts: LayoutPost[
   const { candidates: preparedCandidates, ringCapacity, plotWidth, plotDepth } = preparedLots;
   // Reserve the whole courtyard before assigning any article, including empty lots.
   const candidates = hamlet ? preparedCandidates.filter(({ slot }) => !inHamlet({ ...slot, width: plotWidth, depth: plotDepth })) : preparedCandidates;
+  const maxRing = Math.max(0, ...ringCapacity.keys());
 
   let unlockedRing = 0;
   const ringOccupied = new Map<number, number>();
-  const unlockThreshold = 0.58;
+  const unlockThreshold = 0.42;
   orderedGroups.forEach((group, groupIndex) => {
     const key = groupKey(group);
+    const totalWords = group.reduce((sum, post) => sum + (post.wordCount ?? 0), 0);
+    const landmarkTier: 'standard' | 'grand' = totalWords >= 5000 ? 'grand' : 'standard';
+    const category = group[0].category?.trim() || undefined;
+    const floors = group.length;
+    const isTallOrGrand = floors >= 2 || landmarkTier === 'grand';
+
     const preset = presets[key];
-    const presetCandidate = preset ? candidates.find(({ slot }) => Math.abs(slot.x - preset.x) < 0.001 && Math.abs(slot.z - preset.z) < 0.001) : undefined;
+    const rawPresetCandidate = preset
+      ? candidates.find(({ slot }) => Math.abs(slot.x - preset.x) < 0.001 && Math.abs(slot.z - preset.z) < 0.001)
+      : undefined;
+    const presetCandidate = rawPresetCandidate
+      && rawPresetCandidate.buildable
+      && !occupied.some(other => overlaps({ x: rawPresetCandidate.slot.x, z: rawPresetCandidate.slot.z, width: plotWidth, depth: plotDepth }, other))
+      ? rawPresetCandidate
+      : undefined;
+
+    const selectBestCandidate = (ringLimit: number) => {
+      const targetSector = category && distinctCategories.length > 1 ? categorySector.get(category) : undefined;
+      let best: (typeof candidates)[number] | undefined;
+      let bestScore = Number.POSITIVE_INFINITY;
+      for (const item of candidates) {
+        if (item.ring > ringLimit) break;
+        if (!item.buildable) continue;
+        if (occupied.some(other => overlaps({ x: item.slot.x, z: item.slot.z, width: plotWidth, depth: plotDepth }, other))) continue;
+        // Front-low, back-tall stepped skyline:
+        // Taller / grand buildings prefer farther-back slots (lower camCloseness),
+        // while shorter 1-floor cottages prefer closer/front slots (higher camCloseness).
+        const skylineTerm = isTallOrGrand
+          ? item.camCloseness * (0.42 + Math.min(2, floors - 1) * 0.14 + (landmarkTier === 'grand' ? 0.18 : 0))
+          : -item.camCloseness * 0.24;
+        // Gentle category neighborhood affinity without disrupting ring spacing.
+        let categoryTerm = 0;
+        if (targetSector !== undefined) {
+          const delta = Math.abs(Math.atan2(Math.sin(item.angle - targetSector), Math.cos(item.angle - targetSector)));
+          categoryTerm = delta * 1.4;
+        }
+        const score = item.ring * 5.2 + item.distance * 0.85 + item.jitter * 1.5 + skylineTerm + categoryTerm;
+        if (score < bestScore) {
+          bestScore = score;
+          best = item;
+        }
+      }
+      return best;
+    };
+
     let candidate = presetCandidate;
     if (!candidate) {
-      candidate = candidates.find(({ slot, ring, buildable }) => ring <= unlockedRing && buildable && !occupied.some(other => overlaps({ x: slot.x, z: slot.z, width: plotWidth, depth: plotDepth }, other)));
-      while (!candidate && unlockedRing < Math.max(...ringCapacity.keys())) {
+      candidate = selectBestCandidate(unlockedRing);
+      while (!candidate && unlockedRing < maxRing) {
         unlockedRing += 1;
-        candidate = candidates.find(({ slot, ring, buildable }) => ring <= unlockedRing && buildable && !occupied.some(other => overlaps({ x: slot.x, z: slot.z, width: plotWidth, depth: plotDepth }, other)));
+        candidate = selectBestCandidate(unlockedRing);
       }
     }
     const slot = candidate?.slot;
@@ -556,8 +651,11 @@ export const createTownLayout = (seed = 'river-bend-demo-v2', posts: LayoutPost[
       walls: style.walls ?? walls[Math.floor(groupRandom() * walls.length)],
       accent: preset?.accent ?? hashSeed(`${seed}:accent:${key}`) % 4,
       style: style.style, postId: group[0].id,
-      special: specialBuildingStyles.some((candidate) => candidate.style === style.style) ? style.style as TownSpecialStyle : undefined,
+      special: specialBuildingStyles.some((item) => item.style === style.style) ? style.style as TownSpecialStyle : undefined,
       seedIndex: preset?.order ?? plots.length, seriesPostIds: group.length > 1 ? group.map((post) => post.id) : undefined,
+      ...(category ? { category } : {}),
+      ...(totalWords > 0 ? { wordCount: totalWords } : {}),
+      landmarkTier,
     };
     occupied.push(plot); plots.push(plot);
     const placedRing = candidate?.ring ?? 0;
@@ -566,14 +664,12 @@ export const createTownLayout = (seed = 'river-bend-demo-v2', posts: LayoutPost[
     if (capacity > 0 && (ringOccupied.get(placedRing) ?? 0) / capacity >= unlockThreshold) unlockedRing = Math.max(unlockedRing, placedRing + 1);
   });
 
-  // Reserve empty lots using the exact same collision contract as article lots.
-  // Empty lots are visible as clear space only; they never become buildings.
+  // Reserve a modest buffer of empty lots using the exact same collision
+  // contract as article lots, leaving outer meadows free for trees and flowers.
   const reservedPlots = [...plots];
+  const reservedCap = Math.max(plots.length + 14, 34);
   for (const { slot, buildable } of candidates) {
-    // Keep a generous logical buffer ahead of the current article count. The
-    // full candidate field is still available to future layouts, while this
-    // buffer protects the currently rendered world from decorative overlap.
-    if (reservedPlots.length >= Math.max(96, groups.length + 48)) break;
+    if (reservedPlots.length >= reservedCap) break;
     if (!buildable || reservedPlots.some(other => overlaps({ x: slot.x, z: slot.z, width: plotWidth, depth: plotDepth }, other))) continue;
     reservedPlots.push({
       id: `reserved-building-lot-${reservedPlots.length + 1}`,

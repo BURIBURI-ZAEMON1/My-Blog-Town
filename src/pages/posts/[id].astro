@@ -8,11 +8,10 @@ export async function getStaticPaths() {
 }
 
 const { initialPostId } = Astro.props;
-const { posts, layout, contents } = await getSiteData();
+const { posts, contents } = await getSiteData();
 ---
 <TownAppPage
 	posts={posts}
-	layout={layout}
 	initialSurface="article"
 	initialPostId={initialPostId}
 	initialPostContent={contents[initialPostId]?.sections}

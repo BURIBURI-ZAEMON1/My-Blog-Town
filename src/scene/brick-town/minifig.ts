@@ -4,7 +4,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { TownPersonRole } from '../../data/town-life';
 import { roundedBox } from './kit';
-import { atlasUV, ink, minifigMaterial } from './minifig-print';
+import { atlasUV, coatTileForLook, faceTileForLook, guardLanternGlowMaterial, ink, minifigMaterial } from './minifig-print';
 import type { Citizen } from './life';
 
 type Shape = { positions: number[]; normals: number[]; indices: number[] };
@@ -91,8 +91,26 @@ export function buildMinifig(scene: Scene, role: TownPersonRole, index: number, 
   const root = joint('citizen'); root.scaling.setAll(.70);
   const hips = joint('pelvis', root), chest = joint('chest', hips), head = joint('head', chest);
   chest.position.y = .43; head.position.y = .49;
-  const look = role === 'guard' ? 4 : role === 'thief' ? 5 : role === 'traveler' ? 1 + index % 2 : [0, 3, 2][(index + Math.floor(index / 3)) % 3];
-  const coat = look + 6, pants = look < 4 ? (look === 2 ? ink.moss : ink.denim) : ink.navy;
+  const look = role === 'guard'
+    ? 4
+    : role === 'thief'
+      ? 5
+      : role === 'traveler'
+        ? [1, 2, 8][index % 3]
+        : [0, 3, 2, 6, 7, 8, 9][(index + Math.floor(index / 7)) % 7];
+  const faceTile = faceTileForLook(look);
+  const coat = coatTileForLook(look);
+  const pants = look === 2 || look === 8
+    ? ink.moss
+    : look === 6
+      ? ink.slate
+      : look === 7
+        ? ink.denim
+        : look === 9
+          ? ink.navy
+          : look < 4
+            ? ink.denim
+            : ink.navy;
   const detail = mobile ? 16 : 24;
   const plastic = minifigMaterial(scene, mobile);
   const mold = (node: TransformNode) => new Mold(node, plastic);
@@ -106,10 +124,21 @@ export function buildMinifig(scene: Scene, role: TownPersonRole, index: number, 
     torso.profile(0, .37, -.207, cylinder(.06, .333), ink.chocolate, { roll: Math.PI / 2, detail: 12 });
     for (const side of [-1, 1]) torso.box(side * .085, .209, -.315, .035, .12, .016, ink.brass);
   }
+  if (look === 8) {
+    // Knitted cream/mustard cozy scarf wrap snug around the neck + front drape.
+    torso.profile(0, .416, 0, cylinder(.156, .068, .016), ink.mustard, { detail: 14, depth: .92 });
+    torso.box(-.062, .315, .135, .075, .165, .038, ink.ivory, { roll: .08, bevel: .012 });
+    torso.box(-.066, .275, .142, .075, .042, .04, ink.mustard, { roll: .08, bevel: .008 });
+  } else if (look === 9) {
+    // Town Postman brown leather mail satchel tucked at the hip.
+    torso.box(.225, .095, -.02, .092, .168, .195, ink.wood, { roll: -.08, bevel: .018 });
+    torso.box(.255, .135, -.02, .042, .072, .182, ink.chocolate, { roll: -.08, bevel: .012 });
+    torso.box(.274, .112, -.02, .016, .034, .034, ink.brass);
+  }
   const meshes = [torso.finish(`costume:${index}`)];
 
   const skull = mold(head);
-  skull.profile(0, 0, 0, [[-.047, .075], [-.04, .112], [-.022, .141], [.009, .159], [.188, .159], [.212, .148], [.231, .120], [.232, 0]], look, { detail, print: true });
+  skull.profile(0, 0, 0, [[-.047, .075], [-.04, .112], [-.022, .141], [.009, .159], [.188, .159], [.212, .148], [.231, .120], [.232, 0]], faceTile, { detail, print: true });
   if (look === 0) {
     skull.profile(0, 0, -.01, [[.092, .143], [.119, .165], [.166, .176], [.216, .178], [.254, .154], [.28, .096], [.286, 0]], ink.chocolate, { detail, hairline: true, depth: 1.04 });
     skull.box(-.058, .219, .101, .17, .063, .156, ink.chocolate, { roll: -.20, bevel: .028 });
@@ -120,6 +149,36 @@ export function buildMinifig(scene: Scene, role: TownPersonRole, index: number, 
     skull.profile(0, .253, -.025, cylinder(.159, .043, .006), band, { detail });
     skull.profile(0, 0, -.025, [[.255, .16], [.297, .152], [.318, .114], [.323, 0]], base, { detail });
     if (look === 4) skull.box(0, .253, .139, .058, .039, .017, ink.brass);
+  } else if (look === 6) {
+    // Headphones Developer: dark hair cap + sleek over-ear headphones band & earcups.
+    skull.profile(0, 0, -.01, [[.115, .155], [.155, .172], [.21, .174], [.255, .148], [.278, .085], [.282, 0]], ink.sole, { detail, hairline: true, depth: 1.03 });
+    skull.box(.045, .218, .095, .155, .055, .135, ink.sole, { roll: .16, bevel: .022 });
+    skull.box(0, .292, -.005, .345, .038, .066, ink.slate, { bevel: .014 });
+    for (const side of [-1, 1]) {
+      skull.box(side * .172, .198, -.005, .036, .195, .056, ink.slate, { bevel: .01 });
+      skull.profile(side * .182, .102, -.005, cylinder(.072, .058, .012), ink.sole, { roll: Math.PI / 2, detail: 14 });
+      skull.profile(side * .206, .102, -.005, cylinder(.046, .022, .006), ink.sky, { roll: Math.PI / 2, detail: 12 });
+    }
+  } else if (look === 7) {
+    // Beret Artist: neat dark hair fringe + tilted burgundy beret with tiny stem.
+    skull.profile(0, 0, -.012, [[.095, .152], [.142, .170], [.192, .172], [.222, .155]], ink.chocolate, { detail, hairline: true, depth: 1.02 });
+    skull.profile(.022, .225, -.01, cylinder(.168, .034, .008), ink.burgundy, { detail, roll: -.18 });
+    skull.profile(.048, .265, -.012, cylinder(.225, .072, .022), ink.burgundy, { detail, roll: -.22, depth: .96 });
+    skull.profile(.068, .312, -.012, cylinder(.022, .042, .005), ink.burgundy, { detail: 8, roll: -.22 });
+  } else if (look === 8) {
+    // Cozy Reader: soft wavy chestnut hair with side volume.
+    skull.profile(0, 0, -.014, [[.062, .148], [.108, .172], [.165, .182], [.224, .180], [.264, .152], [.288, .088], [.292, 0]], ink.chestnut, { detail, hairline: true, depth: 1.06 });
+    for (const side of [-1, 1]) {
+      skull.box(side * .135, .112, -.045, .082, .148, .128, ink.chestnut, { roll: side * .12, bevel: .028 });
+    }
+    skull.box(-.045, .222, .092, .165, .06, .145, ink.chestnut, { roll: -.15, bevel: .026 });
+  } else if (look === 9) {
+    // Town Postman: crisp peaked postal-teal cap with dark visor & brass badge.
+    skull.profile(0, .205, -.02, cylinder(.176, .044, .008), ink.postalTeal, { detail, depth: .94 });
+    skull.box(0, .188, .108, .268, .028, .195, ink.navy, { bevel: .012 });
+    skull.profile(0, .248, -.02, cylinder(.16, .044, .006), ink.navy, { detail });
+    skull.profile(0, 0, -.02, [[.252, .162], [.292, .154], [.314, .112], [.318, 0]], ink.postalTeal, { detail });
+    skull.box(0, .252, .142, .052, .036, .016, ink.brass);
   } else {
     const cap = look === 5 ? ink.sole : look === 3 ? ink.rust : ink.teal;
     skull.profile(0, 0, -.014, [[.182, .157], [.198, .178], [.23, .176], [.27, .159], [.303, .116], [.311, 0]], cap, { detail });
@@ -147,30 +206,46 @@ export function buildMinifig(scene: Scene, role: TownPersonRole, index: number, 
     meshes.push(arm.finish(`articulated-arm:${index}:${side}`));
   }
 
+  const umbrellaPalette = [
+    ink.umbrellaCoral,
+    ink.umbrellaSun,
+    ink.umbrellaSky,
+    ink.umbrellaMint,
+    ink.umbrellaLavender,
+    ink.umbrellaTerracotta,
+  ];
   const canopy = mold(chest);
-  canopy.profile(-.018, 0, .027, [[.835, 0], [.872, .37], [.907, .383], [.996, .286], [1.044, .145], [1.068, .036], [1.068, 0]], index % 2 ? ink.teal : ink.rain, { detail: 12 });
+  canopy.profile(-.018, 0, .027, [[.835, 0], [.872, .37], [.907, .383], [.996, .286], [1.044, .145], [1.068, .036], [1.068, 0]], umbrellaPalette[index % umbrellaPalette.length], { detail: 12 });
   canopy.profile(-.018, .622, .027, cylinder(.017, .845, .003), ink.sole, { detail: 8 });
   canopy.box(-.127, .225, .027, .237, .035, .038, ink.sole, { bevel: .012 });
   canopy.box(-.238, .225, .147, .036, .035, .266, ink.sole, { bevel: .012 });
   const umbrella = canopy.finish(`umbrella:${index}`); umbrella.setEnabled(false);
   const accessory = mold(chest);
-  let map: Mesh | undefined, lantern: Mesh | undefined;
+  let map: Mesh | undefined, lantern: Mesh | undefined, lanternGlow: Mesh | undefined;
   if (role === 'traveler') {
     accessory.box(0, .22, .307, .278, .159, .023, ink.map, { print: true, roll: .065, bevel: .007 });
     map = accessory.finish(`folded-map:${index}`); map.setEnabled(false);
   } else if (role === 'guard') {
+    // Iron lantern frame + separate emissive warm-gold glowing core so GlowLayer illuminates it at night.
     const torch = mold(arms[1]);
     torch.box(0, -.355, .07, .055, .052, .128, ink.sole);
-    torch.profile(0, -.455, .08, cylinder(.068, .167, .01), ink.lamp, { detail: 12 });
     for (const height of [-.533, -.38]) torch.profile(0, height, .08, cylinder(.082, .033, .007), ink.chocolate, { detail: 12 });
-    for (const side of [-1, 1]) torch.box(side * .056, -.455, .126, .014, .13, .014, ink.wood);
+    for (const side of [-1, 1]) torch.box(side * .058, -.455, .128, .014, .13, .014, ink.sole);
     lantern = torch.finish(`patrol-lantern:${index}`); lantern.setEnabled(false);
+
+    const glowMold = new Mold(arms[1], guardLanternGlowMaterial(scene));
+    glowMold.profile(0, -.455, .08, cylinder(.066, .158, .01), ink.lamp, { detail: 12 });
+    lanternGlow = glowMold.finish(`patrol-lantern-glow:${index}`); lanternGlow.setEnabled(false);
   }
   meshes.push(umbrella);
   if (map) meshes.push(map);
   if (lantern) meshes.push(lantern);
-  for (const mesh of meshes) { mesh.isPickable = mesh !== umbrella && mesh !== map && mesh !== lantern; mesh.metadata = { citizen: index }; }
-  return { root, hips, chest, head, legs, arms, meshes, umbrella, map, lantern, gait: 0, heading: undefined as number | undefined };
+  if (lanternGlow) meshes.push(lanternGlow);
+  for (const mesh of meshes) {
+    mesh.isPickable = mesh !== umbrella && mesh !== map && mesh !== lantern && mesh !== lanternGlow;
+    mesh.metadata = { citizen: index, ...(mesh === lanternGlow ? { guardLanternGlow: true } : {}) };
+  }
+  return { root, hips, chest, head, legs, arms, meshes, umbrella, map, lantern, lanternGlow, gait: 0, heading: undefined as number | undefined };
 }
 
 const mix = (from: number, to: number, amount: number) => from + (to - from) * amount;
@@ -190,24 +265,30 @@ export function poseMinifig(figure: ReturnType<typeof buildMinifig>, person: Cit
   const scan = !reduced && (person.gesture === 'scan' || person.state === 'lurking');
   const knock = !reduced && person.state === 'entering' && person.timer < .44;
   const lantern = night && !!figure.lantern;
-  figure.umbrella.setEnabled(rainy); figure.map?.setEnabled(reading); figure.lantern?.setEnabled(lantern);
+  figure.umbrella.setEnabled(rainy); figure.map?.setEnabled(reading); figure.lantern?.setEnabled(lantern); figure.lanternGlow?.setEnabled(lantern);
+  const hopTimer = person.hopTimer ?? 0;
+  const hopping = !reduced && hopTimer > 0;
+  const hopOffset = hopping ? Math.abs(Math.sin(hopTimer * Math.PI * 3.0)) * 0.24 : 0;
 
-  hips.position.y = gait * (.012 + Math.abs(Math.sin(stride)) * (run ? .044 : .023));
+  hips.position.y = gait * (.012 + Math.abs(Math.sin(stride)) * (run ? .044 : .023)) + hopOffset;
   chest.rotation.x = mix(chest.rotation.x, (rainy ? .02 : run ? .22 : sneak ? .12 : .04) * gait, amount);
   chest.rotation.y = mix(chest.rotation.y, -.11 * step, amount);
   chest.rotation.z = mix(chest.rotation.z, rainy ? .025 * step : .075 * step + (person.yielding && !reduced ? -.07 : 0), amount);
   const nod = chat * Math.sin(elapsed * 4.1) * .095;
-  head.rotation.x = mix(head.rotation.x, reading ? .31 : wave ? .13 + .095 * Math.sin(elapsed * 7) : nod - .055 * gait, amount);
+  head.rotation.x = mix(head.rotation.x, hopping ? -.14 + .1 * Math.sin(elapsed * 16) : reading ? .31 : wave ? .13 + .095 * Math.sin(elapsed * 7) : nod - .055 * gait, amount);
   head.rotation.y = mix(head.rotation.y, scan ? Math.sin((person.pause ?? -person.timer) * 2.55) * .73 : step * .085, amount);
-  head.rotation.z = mix(head.rotation.z, chat * -.065 + (wave ? .12 : 0), amount);
+  head.rotation.z = mix(head.rotation.z, hopping ? Math.sin(elapsed * 14) * .16 : chat * -.065 + (wave ? .12 : 0), amount);
   for (let index = 0; index < 2; index++) {
     const side = index === 0 ? -1 : 1;
     const leg = legs[index], arm = arms[index];
     const swing = step * side;
-    leg.rotation.x = swing * (run ? .68 : sneak ? .33 : .46);
+    leg.rotation.x = hopping ? side * Math.sin(hopTimer * Math.PI * 6.0) * .28 : swing * (run ? .68 : sneak ? .33 : .46);
     leg.position.y = .406 + Math.max(0, swing) * (run ? .083 : .043);
     let lift = -swing * (run ? .74 : .43), spread = side * .14;
-    if (reading) { lift = -1.13; spread = -side * .25; }
+    if (hopping) {
+      lift = -2.42 + Math.sin(elapsed * 18 + index * 0.6) * .22;
+      spread = side * (.44 + Math.sin(elapsed * 14) * .12);
+    } else if (reading) { lift = -1.13; spread = -side * .25; }
     else if (wave ? index === (lantern ? 0 : 1) : index === 1 && (knock || address > 0)) {
       lift = wave ? -2.14 : knock ? -1.39 - Math.sin(person.timer * 35) * .22 : -.63 - Math.sin(elapsed * 6.6) * .29 * address;
       spread = side * (wave ? .36 + Math.sin(elapsed * 13) * .14 : .24);
