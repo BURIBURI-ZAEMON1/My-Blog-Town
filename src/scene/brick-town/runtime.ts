@@ -48,7 +48,7 @@ import type {
   TownTarget,
 } from './types';
 import { targetVisualState, stepGlass, targetKey, type TownInteractiveBuilding, type TownInteractiveTarget } from './interaction';
-import { ARTICLE_FOCUS_MS, clampToPanBounds, getArticleFocusPose, getCameraPanBounds, getDragPanDelta } from './view';
+import { ARTICLE_FOCUS_MS, ARTICLE_FOCUS_ZOOM, clampToPanBounds, getArticleFocusPose, getCameraPanBounds, getDragPanDelta } from './view';
 import { configureTownEdgeShadows, edgeCloseAmount, TownEdgeField, townEdgeState, worldEdgeVisibility } from './edge-reveal';
 
 export type SceneState = Pick<
@@ -491,27 +491,34 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
     zoom=clamped;clampCameraTarget();requestDraw();
   };
   let flightTarget:TownTarget|undefined;
-  let focusFlight: { from: TownCameraPose; to: Vector3; started:number; onComplete:()=>void; onCancel?:()=>void } | undefined;
+  let cameraGlide: { from: TownCameraPose; to: TownCameraPose; started: number; duration: number; onComplete?:()=>void } | undefined;
+  const easeQuint=(t:number)=>t*t*t*(10+t*(-15+6*t));
+  const cancelGlide=()=>{cameraGlide=undefined;};
+  let focusFlight: { from: TownCameraPose; to: Vector3; started:number; minZoom:number; onComplete:()=>void; onCancel?:()=>void } | undefined;
   function cancelFocus(){
+    cancelGlide();
     const cancel=focusFlight?.onCancel;
     if(focusFlight){delete canvas.dataset.focusPost;delete canvas.dataset.focusProgress;}
     const held=flightTarget;focusFlight=undefined;flightTarget=undefined;
     if(held)update(state);
     cancel?.();
   }
-  function focusTarget(target:TownTarget,onComplete:()=>void,onCancel?:()=>void){
+  function focusTarget(target:TownTarget,onComplete:()=>void,onCancel?:()=>void,minZoom=ARTICLE_FOCUS_ZOOM){
     const building=targetByKey.get(targetKey(target))?.building;if(!building)return false;
     if(disposed||paused||!inView||!visible||!firstFramePublished||state.reducedMotion)return false;
     cancelFocus();
     flightTarget=target;
-    focusFlight={from:getCameraPose(),to:new Vector3(building.x,building.focusY,building.z),started:performance.now(),onComplete,onCancel};
+    focusFlight={from:getCameraPose(),to:new Vector3(building.x,building.focusY,building.z),started:performance.now(),minZoom,onComplete,onCancel};
     canvas.dataset.focusPost=target.id;canvas.dataset.focusProgress='0';
     canvas.dataset.focusDurationMs=String(ARTICLE_FOCUS_MS);
     clearHover();update(state);
     return true;
   }
   function focusPost(id:string,onComplete:()=>void){return focusTarget({kind:'post',id},onComplete);}
-  function focusPlace(id:string,onComplete:()=>void,onCancel?:()=>void){return focusTarget({kind:'place',id},onComplete,onCancel);}
+  function focusPlace(id:string,onComplete:()=>void,onCancel?:()=>void,minZoom?:number){
+    const resolvedZoom=minZoom??(id==='chronicle'?2.05:ARTICLE_FOCUS_ZOOM);
+    return focusTarget({kind:'place',id},onComplete,onCancel,resolvedZoom);
+  }
   function pick(event:PointerEvent){
     const rect=canvas.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
     // Pick ALL real solid surfaces. Roof/terrain/tree occlusion is respected;
@@ -537,7 +544,7 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
     const data=hit?.hit?hit.pickedMesh?.metadata:undefined;
     return data?.citizen!==undefined?{citizen:Number(data.citizen)}:data?.townTarget as TownTarget|undefined;
   }
-  const onWheel=(e:WheelEvent)=>{e.preventDefault();if(focusFlight){if(!focusFlight.onCancel)return;cancelFocus();}applyZoom(zoom-e.deltaY*0.0015);clearHover();};
+  const onWheel=(e:WheelEvent)=>{e.preventDefault();cancelGlide();if(focusFlight){if(!focusFlight.onCancel)return;cancelFocus();}applyZoom(zoom-e.deltaY*0.0015);clearHover();};
   const onMove=(e:PointerEvent)=>{
     if(focusFlight)return;
     if(pointers.has(e.pointerId))pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
@@ -574,6 +581,7 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
   const onLeave=(e:PointerEvent)=>{if(e.pointerType!=='mouse')return;clearHover();if(!down)canvas.style.cursor='grab';};
   let down:{x:number;y:number;lastX:number;lastY:number;pointerId:number;moved:boolean}|undefined;
   const onDown=(e:PointerEvent)=>{
+    cancelGlide();
     if(focusFlight){if(!focusFlight.onCancel)return;cancelFocus();}
     if(e.button!==0||(e.pointerType==='mouse'&&!e.isPrimary))return;
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY,type:e.pointerType});
@@ -638,9 +646,9 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
   const viewTransform=Matrix.Zero();
   let edgeZoom=zoom,edgeInitialized=false,edgeWasReduced=state.reducedMotion;
   let restoreEdge: ((transform: Matrix) => boolean) | undefined;
-  function captureReturnView(pose:TownCameraPose){
+  function captureReturnView(pose:TownCameraPose,animate=false){
     const projection=edgeState&&viewTransform.clone(), restoreFootprint=edgeState?.field.saveFootprint();
-    return ()=>{
+    const restore=()=>{
       applyZoom(pose.zoom);
       camera.target.set(pose.x,pose.y,pose.z);
       clampCameraTarget();
@@ -650,6 +658,11 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
         if(!transform.m.every((value,i)=>Math.abs(value-projection.m[i])<1e-6))return false;
         restoreFootprint();return true;
       };
+      requestDraw();
+    };
+    return ()=>{
+      if(!animate||state.reducedMotion||paused||!visible||!inView){restore();return;}
+      cameraGlide={from:getCameraPose(),to:pose,started:performance.now(),duration:560,onComplete:restore};
       requestDraw();
     };
   }
@@ -675,17 +688,36 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
   }
   function render(){
     if(disposed||paused||!inView||!visible)return;
-    const now=performance.now();if(now-lastFrame<(focusFlight?1000/60:mobile?1000/24:1000/30))return;
+    const now=performance.now();if(now-lastFrame<(focusFlight||cameraGlide?1000/60:mobile?1000/24:1000/30))return;
     const frameSeconds=lastFrame?(now-lastFrame)/1000:0.016;
     const dt=Math.min(0.05,frameSeconds);lastFrame=now;elapsed+=dt;chatterTime+=frameSeconds;
     let completedFocus:(()=>void)|undefined;
     if(focusFlight){
       const age=now-focusFlight.started;
-      const pose=getArticleFocusPose(focusFlight.from,focusFlight.to,age);
+      const pose=getArticleFocusPose(focusFlight.from,focusFlight.to,age,focusFlight.minZoom);
       applyZoom(pose.zoom);
       camera.target.set(pose.x,pose.y,pose.z);
       canvas.dataset.focusProgress=String(Math.min(1,age/ARTICLE_FOCUS_MS));
-      if(age>=ARTICLE_FOCUS_MS){completedFocus=focusFlight.onComplete;focusFlight=undefined;}
+      if(age>=ARTICLE_FOCUS_MS){
+        completedFocus=focusFlight.onComplete;
+        focusFlight=undefined;
+        if(flightTarget?.kind==='place'&&flightTarget.id==='chronicle'){
+          delete canvas.dataset.focusPost;delete canvas.dataset.focusProgress;
+          flightTarget=undefined;
+          update(state);
+        }
+      }
+    }else if(cameraGlide){
+      const t=Math.min(1,(now-cameraGlide.started)/cameraGlide.duration);
+      const k=easeQuint(t);
+      applyZoom(cameraGlide.from.zoom+(cameraGlide.to.zoom-cameraGlide.from.zoom)*k);
+      camera.target.set(
+        cameraGlide.from.x+(cameraGlide.to.x-cameraGlide.from.x)*k,
+        cameraGlide.from.y+(cameraGlide.to.y-cameraGlide.from.y)*k,
+        cameraGlide.from.z+(cameraGlide.to.z-cameraGlide.from.z)*k,
+      );
+      clampCameraTarget();
+      if(t>=1){const done=cameraGlide.onComplete;cameraGlide=undefined;done?.();}
     }
     scene.updateTransformMatrix();
     const transform=scene.getTransformMatrix();
@@ -939,9 +971,9 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
       window.setTimeout(()=>{void initVisualEffects();},mobile?350:0);
     }
     if(ao&&renderCost>55){slowRenderFrames++;if(slowRenderFrames>=4){ao.dispose();ao=undefined;canvas.dataset.adaptiveAo='off';}}else slowRenderFrames=Math.max(0,slowRenderFrames-1);
-    if(frames===1||focusFlight||completedFocus||viewChanged||edgeMoved||now-lastDiagnostics>500)publishDiagnostics(now);
+    if(frames===1||focusFlight||cameraGlide||completedFocus||viewChanged||edgeMoved||now-lastDiagnostics>500)publishDiagnostics(now);
     completedFocus?.();
-    if(state.reducedMotion&&!glassAnimating&&--renderBurst<=0&&now>=lightUntil&&firstFramePublished&&effectsReady&&scene.isReady()&&engine.areAllEffectsReady()){
+    if(state.reducedMotion&&!cameraGlide&&!glassAnimating&&--renderBurst<=0&&now>=lightUntil&&firstFramePublished&&effectsReady&&scene.isReady()&&engine.areAllEffectsReady()){
       engine.stopRenderLoop(render);canvas.dataset.renderLoop='idle';publishDiagnostics(now);
       // A static town sleeps between minute boundaries; weather slots align too.
       weatherWakeTimer=window.setTimeout(requestDraw,60000-Date.now()%60000+1);
@@ -972,12 +1004,39 @@ export function mountBrickTown(canvas:HTMLCanvasElement,layout:TownLayout,initia
     if(canvas.clientWidth>0&&canvas.clientHeight>0)fit(true);
     requestDraw();
   }
+  function panToPoint(x:number,z:number,targetZoom?:number){
+    if(disposed)return;
+    cancelGlide();
+    if(focusFlight){if(!focusFlight.onCancel)return;cancelFocus();}
+    clearHover();
+    const nextZoom=clampZoom(targetZoom??zoom);
+    const panBounds=getCameraPanBounds(
+      townTerrainBounds,camera.alpha,camera.beta,
+      camera.orthoRight!-camera.orthoLeft!,camera.orthoTop!-camera.orthoBottom!,
+    );
+    const clamped=clampToTownTerrain(clampToPanBounds({x,z},panBounds));
+    if(state.reducedMotion||paused||!inView||!visible||!firstFramePublished){
+      applyZoom(nextZoom);
+      camera.target.set(clamped.x,0.2,clamped.z);
+      clampCameraTarget();
+      scene.updateTransformMatrix();
+      requestDraw();
+      return;
+    }
+    cameraGlide={
+      from:getCameraPose(),
+      to:{x:clamped.x,y:0.2,z:clamped.z,zoom:nextZoom},
+      started:performance.now(),
+      duration:560,
+    };
+    requestDraw();
+  }
   const syncVisibility=()=>{if(!paused&&inView&&visible){lastFrame=0;requestDraw();}else{engine.stopRenderLoop(render);window.clearTimeout(weatherWakeTimer);weatherWakeTimer=undefined;canvas.dataset.renderLoop='paused';}};
   const observer=new IntersectionObserver(([entry])=>{inView=!!entry?.isIntersecting;syncVisibility();if(!inView&&focusFlight){const complete=focusFlight.onCancel?undefined:focusFlight.onComplete;cancelFocus();complete?.();}});observer.observe(canvas);
   const onVisibility=()=>{visible=!document.hidden;syncVisibility();if(!visible&&focusFlight){const complete=focusFlight.onCancel?undefined:focusFlight.onComplete;cancelFocus();complete?.();}};document.addEventListener('visibilitychange',onVisibility);
   if(!paused&&inView&&visible){canvas.dataset.renderLoop='active';engine.runRenderLoop(render);}
   return {
-    update,getCameraPose,setCameraPose,captureReturnView,focusPost,focusPlace,cancelFocus,setPaused,
+    update,getCameraPose,setCameraPose,captureReturnView,focusPost,focusPlace,cancelFocus,setPaused,panToPoint,
     dispose(){cancelFocus();disposed=true;window.clearTimeout(weatherWakeTimer);engine.stopRenderLoop(render);resize.disconnect();observer.disconnect();document.removeEventListener('visibilitychange',onVisibility);canvas.removeEventListener('wheel',onWheel);canvas.removeEventListener('pointermove',onMove);canvas.removeEventListener('pointerleave',onLeave);canvas.removeEventListener('pointerdown',onDown);canvas.removeEventListener('pointerup',onUp);canvas.removeEventListener('pointercancel',onCancel);pointers.clear();pinch=undefined;down=undefined;ao?.dispose();atmosphere.dispose();trails.dispose();seasons.dispose();weather.dispose();scene.dispose();engine.dispose();},
   };
 }
