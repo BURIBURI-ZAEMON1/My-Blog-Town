@@ -28,11 +28,11 @@ try {
   });
   await page.goto(`${base}/posts/`);
   await page.waitForFunction(() => !document.querySelector('astro-island[ssr]'));
-  assert(await page.locator('.archive-row').count() >= 2, 'UI verification needs two published articles');
-  for (const selector of ['.archive-shell-heading', '.archive-heading', '.archive-list', '.archive-row']) {
+  assert(await page.locator('.archive-card').count() >= 2, 'UI verification needs two published articles');
+  for (const selector of ['.archive-shell-heading', '.archive-heading', '.archive-cards', '.archive-card']) {
     assert(await page.locator(selector).evaluateAll(elements => elements.every(element => ['borderTopWidth', 'borderBottomWidth'].every(property => getComputedStyle(element)[property] === '0px'))), 'archive retained a decorative divider');
   }
-  await page.locator('.archive-row').first().click();
+  await page.locator('.archive-card-title a').first().click();
   await page.locator('#article-comments').waitFor({ state: 'attached' });
   assert.equal(await page.locator('.article-rule').count(), 0);
   const firstId = decodeURIComponent(new URL(page.url()).pathname.split('/').filter(Boolean).at(-1));
@@ -44,9 +44,17 @@ try {
   await page.getByRole('button', { name: '重新加载', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.article-comments-widget')?.getAttribute('aria-busy') === 'false' && getComputedStyle(document.querySelector('.giscus-frame')).display !== 'none');
   assert.deepEqual(requests, [firstId, firstId], 'retry must actually load another iframe');
-  for (const selector of ['.article-comments', '.series-neighbor-grid button']) {
+  for (const selector of ['.article-comments', '.series-neighbor-grid a']) {
     assert(await page.locator(selector).evaluateAll(elements => elements.every(element => ['borderTopWidth', 'borderBottomWidth'].every(property => getComputedStyle(element)[property] === '0px'))), 'article footer retained a separator line');
   }
+  const share = page.getByRole('region', { name: '分享这篇文章' });
+  assert.equal(await share.count(), 1);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async text => { document.body.dataset.copied = text; } },
+  }));
+  await share.getByRole('button', { name: '复制链接' }).click();
+  await share.getByText('已复制链接').waitFor();
+  assert.equal(await page.locator('body').getAttribute('data-copied'), await page.locator('link[rel="canonical"]').getAttribute('href'));
   const frameElement = page.locator('.giscus-frame');
   let url = new URL(await frameElement.getAttribute('src'));
   assert.equal(url.searchParams.get('term'), firstId);
@@ -58,20 +66,23 @@ try {
   await frame.waitForFunction(() => document.body.dataset.theme === 'transparent_dark');
   assert.equal(requests.length, 2, 'theme changes reloaded the comment thread');
   assert.equal(await frameElement.evaluate((element) => getComputedStyle(element).colorScheme), 'light', 'iframe scheme would turn the transparent dark theme white');
-  for (const selector of ['.article-comments', '.series-neighbor-grid button']) {
+  for (const selector of ['.article-comments', '.series-neighbor-grid a']) {
     assert(await page.locator(selector).evaluateAll(elements => elements.every(element => ['borderTopWidth', 'borderBottomWidth'].every(property => getComputedStyle(element)[property] === '0px'))), 'dark article footer retained a separator line');
   }
   const height = await frameElement.evaluate((element) => element.style.height);
   await page.evaluate(() => window.postMessage({ giscus: { resizeHeight: 99999, error: 'forged' } }, '*'));
   assert.equal(await frameElement.evaluate((element) => element.style.height), height, 'untrusted messages changed the widget');
-  await page.getByRole('button', { name: '档案', exact: true }).click();
+  await page.getByRole('link', { name: '档案', exact: true }).click();
   assert.equal(await page.locator('.giscus-frame').count(), 0);
-  for (const selector of ['.archive-shell-heading', '.archive-heading', '.archive-list', '.archive-row']) {
+  for (const selector of ['.archive-shell-heading', '.archive-heading', '.archive-cards', '.archive-card']) {
     assert(await page.locator(selector).evaluateAll(elements => elements.every(element => ['borderTopWidth', 'borderBottomWidth'].every(property => getComputedStyle(element)[property] === '0px'))), 'dark archive retained a decorative divider');
   }
-  await page.locator('.archive-row').nth(1).click();
+  await page.locator('.archive-card-title a').nth(1).click();
   const secondId = decodeURIComponent(new URL(page.url()).pathname.split('/').filter(Boolean).at(-1));
   assert.notEqual(firstId, secondId);
+  await share.waitFor();
+  assert.equal(await share.count(), 1);
+  assert.equal(await share.getByRole('link').getAttribute('href'), `/og/posts/${encodeURIComponent(secondId)}.png`);
   await page.locator('#article-comments').scrollIntoViewIfNeeded();
   await page.waitForSelector('.giscus-frame', { state: 'attached' });
   url = new URL(await page.locator('.giscus-frame').getAttribute('src'));
