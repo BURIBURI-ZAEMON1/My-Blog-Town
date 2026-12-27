@@ -2,6 +2,7 @@
 // TOWN_BLOG_TEST_URL=http://127.0.0.1:4325 PLAYWRIGHT_CHANNEL=chrome npm run verify:giscus-ui
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import sharp from 'sharp';
 
 const base = process.env.TOWN_BLOG_TEST_URL ?? 'http://127.0.0.1:4321';
 const browser = await chromium.launch({ headless: true, channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
@@ -82,7 +83,21 @@ try {
   assert.notEqual(firstId, secondId);
   await share.waitFor();
   assert.equal(await share.count(), 1);
-  assert.equal(await share.getByRole('link').getAttribute('href'), `/og/posts/${encodeURIComponent(secondId)}.png`);
+  const saveImage = async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      share.getByRole('button', { name: '保存文章长图' }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), `${secondId}-article.png`);
+    return sharp(await download.path()).raw().toBuffer({ resolveWithObject: true });
+  };
+  const full = await saveImage();
+  assert(full.info.height > full.info.width, 'expected a long article image');
+  const heading = page.locator('.heading-toggle').first();
+  await heading.click();
+  const collapsed = await saveImage();
+  assert.equal(await heading.getAttribute('aria-expanded'), 'false');
+  assert(full.data.equals(collapsed.data), 'folding a section changed the exported body');
   await page.locator('#article-comments').scrollIntoViewIfNeeded();
   await page.waitForSelector('.giscus-frame', { state: 'attached' });
   url = new URL(await page.locator('.giscus-frame').getAttribute('src'));
